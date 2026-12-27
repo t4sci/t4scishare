@@ -52,161 +52,217 @@ class MainActivity : AppCompatActivity() {
             startProxyService()
         }
 
+    private val onStatsChanged: () -> Unit = {
+        runOnUiThread { renderStats() }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        supportActionBar?.title = "t4scishare"
+        buildUi()
+        renderStats()
+    }
 
-        val scroll = ScrollView(this).apply {
-            setBackgroundColor(Color.parseColor("#0F172A"))
+    override fun onStart() {
+        super.onStart()
+        ProxyStats.listeners.add(onStatsChanged)
+        handler.post(refreshRunnable)
+    }
+
+    override fun onStop() {
+        ProxyStats.listeners.remove(onStatsChanged)
+        handler.removeCallbacks(refreshRunnable)
+        super.onStop()
+    }
+
+    private fun buildUi() {
+        val bg = Color.parseColor("#0D1117")
+        val cardBg = Color.parseColor("#161B22")
+        val borderColor = Color.parseColor("#30363D")
+        val textPrimary = Color.parseColor("#E6EDF3")
+        val textSecondary = Color.parseColor("#8B949E")
+        val accentBlue = Color.parseColor("#2F81F7")
+        val dangerRed = Color.parseColor("#DA3633")
+
+        val root = ScrollView(this).apply {
+            setBackgroundColor(bg)
+            isFillViewport = true
         }
 
-        val root = LinearLayout(this).apply {
+        val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(20), dp(18), dp(28))
+            setPadding(dp(16), dp(20), dp(16), dp(24))
         }
-        scroll.addView(root)
 
-        val statusCard = cardView("#1E293B")
+        val title = TextView(this).apply {
+            text = "t4scishare"
+            setTextColor(textPrimary)
+            textSize = 24f
+            setTypeface(typeface, Typeface.BOLD)
+        }
+        container.addView(title)
+
+        val subtitle = TextView(this).apply {
+            text = "HTTP / HTTPS Proxy Sunucusu"
+            setTextColor(textSecondary)
+            textSize = 13f
+            setPadding(0, dp(2), 0, dp(16))
+        }
+        container.addView(subtitle)
+
+        // Durum kartı
+        val statusCard = createCard(cardBg, borderColor, 14)
         val statusRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
         statusDot = View(this).apply {
             layoutParams = LinearLayout.LayoutParams(dp(12), dp(12)).apply {
-                rightMargin = dp(12)
+                rightMargin = dp(10)
             }
-            background = circleDrawable("#64748B")
-        }
-        val statusTexts = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+            background = roundDrawable(Color.parseColor("#8B949E"), 999f)
         }
         statusText = TextView(this).apply {
-            text = "Durum: Bekleniyor"
-            setTextColor(Color.parseColor("#F8FAFC"))
-            textSize = 17f
-            typeface = Typeface.DEFAULT_BOLD
+            text = "Durduruldu"
+            setTextColor(textPrimary)
+            textSize = 16f
+            setTypeface(typeface, Typeface.BOLD)
         }
-        statusSubText = TextView(this).apply {
-            text = "Servis Pasif"
-            setTextColor(Color.parseColor("#94A3B8"))
-            textSize = 13f
-        }
-        statusTexts.addView(statusText)
-        statusTexts.addView(statusSubText)
         statusRow.addView(statusDot)
-        statusRow.addView(statusTexts)
+        statusRow.addView(statusText)
         statusCard.addView(statusRow)
-        root.addView(statusCard)
 
-        root.addView(spacer(12))
-
-        val ip = getLocalIpv4() ?: "192.168.49.1"
-        val infoCard = cardView("#1E293B").apply {
-            setOnClickListener {
-                val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
-                cm.setPrimaryClip(ClipData.newPlainText("t4scishare Proxy", "$ip:$port"))
-                Toast.makeText(this@MainActivity, "Kopyalandı: $ip:$port", Toast.LENGTH_SHORT).show()
-            }
+        statusSubText = TextView(this).apply {
+            text = "Port: $port"
+            setTextColor(textSecondary)
+            textSize = 12f
+            setPadding(dp(22), dp(4), 0, 0)
         }
-        infoCard.addView(labelView("YEREL ADRES (KOPYALAMAK İÇİN DOKUN)"))
+        statusCard.addView(statusSubText)
+        container.addView(addMargin(statusCard, bottom = 12))
+
+        // IP ve kopyalama kartı
+        val ipCard = createCard(cardBg, borderColor, 14)
+        val ipLabel = TextView(this).apply {
+            text = "Yerel IP & Proxy Adresi"
+            setTextColor(textSecondary)
+            textSize = 12f
+        }
         ipValueText = TextView(this).apply {
-            text = "IP: $ip  |  Port: $port"
-            setTextColor(Color.parseColor("#38BDF8"))
-            textSize = 18f
-            typeface = Typeface.MONOSPACE
-            setPadding(0, dp(6), 0, 0)
+            text = detectLocalIp()
+            setTextColor(textPrimary)
+            textSize = 15f
+            setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
+            setPadding(0, dp(4), 0, dp(10))
         }
-        infoCard.addView(ipValueText)
-        root.addView(infoCard)
+        val copyButton = Button(this).apply {
+            text = "IP:Port Kopyala"
+            setTextColor(textPrimary)
+            background = roundDrawable(Color.parseColor("#21262D"), 10f, borderColor)
+            setOnClickListener { copyProxyAddress() }
+        }
+        ipCard.addView(ipLabel)
+        ipCard.addView(ipValueText)
+        ipCard.addView(copyButton)
+        container.addView(addMargin(ipCard, bottom = 12))
 
-        root.addView(spacer(12))
-
-        val trafficCard = cardView("#1E293B")
+        // Toplam trafik kartı
+        val trafficCard = createCard(cardBg, borderColor, 14)
         val trafficHeader = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val trafficLabel = labelView("TOPLAM AKTARILAN VERİ").apply {
+        val trafficLabel = TextView(this).apply {
+            text = "Toplam Trafik"
+            setTextColor(textSecondary)
+            textSize = 12f
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
-        val resetBtn = TextView(this).apply {
+        val resetButton = Button(this).apply {
             text = "Sıfırla"
-            setTextColor(Color.parseColor("#38BDF8"))
-            textSize = 13f
-            typeface = Typeface.DEFAULT_BOLD
+            textSize = 12f
+            setTextColor(textPrimary)
+            background = roundDrawable(Color.parseColor("#21262D"), 8f, borderColor)
+            setPadding(dp(12), dp(4), dp(12), dp(4))
             setOnClickListener {
                 ProxyStats.reset()
                 renderStats()
             }
         }
         trafficHeader.addView(trafficLabel)
-        trafficHeader.addView(resetBtn)
+        trafficHeader.addView(resetButton)
+        trafficCard.addView(trafficHeader)
 
         totalTrafficText = TextView(this).apply {
-            text = "0.00 MB"
-            setTextColor(Color.parseColor("#F8FAFC"))
-            textSize = 26f
-            typeface = Typeface.MONOSPACE
+            text = "0 B"
+            setTextColor(textPrimary)
+            textSize = 22f
+            setTypeface(typeface, Typeface.BOLD)
             setPadding(0, dp(6), 0, 0)
         }
-        trafficCard.addView(trafficHeader)
         trafficCard.addView(totalTrafficText)
-        root.addView(trafficCard)
+        container.addView(addMargin(trafficCard, bottom = 12))
 
-        root.addView(spacer(12))
+        // Bağlı istemciler kartı
+        val clientsCard = createCard(cardBg, borderColor, 14)
+        val clientsTitle = TextView(this).apply {
+            text = "Bağlı İstemciler"
+            setTextColor(textPrimary)
+            textSize = 15f
+            setTypeface(typeface, Typeface.BOLD)
+            setPadding(0, 0, 0, dp(8))
+        }
+        clientsCard.addView(clientsTitle)
 
-        val clientsCard = cardView("#1E293B")
-        clientsCard.addView(labelView("BAĞLI CİHAZLAR (IP BAZLI KULLANIM)"))
         clientsContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, dp(8), 0, dp(4))
-        }
-        clientsFooterText = TextView(this).apply {
-            text = "0 cihaz bağlı • Gerçek zamanlı trafik sayılıyor"
-            setTextColor(Color.parseColor("#94A3B8"))
-            textSize = 12f
-            setPadding(0, dp(8), 0, 0)
         }
         clientsCard.addView(clientsContainer)
+
+        clientsFooterText = TextView(this).apply {
+            text = "Henüz aktif istemci yok"
+            setTextColor(textSecondary)
+            textSize = 12f
+            setPadding(0, dp(4), 0, 0)
+        }
         clientsCard.addView(clientsFooterText)
-        root.addView(clientsCard)
+        container.addView(addMargin(clientsCard, bottom = 16))
 
-        root.addView(spacer(18))
-
+        // Başlat / Durdur butonu
         toggleButton = Button(this).apply {
+            text = "Proxy Başlat"
+            setTextColor(Color.WHITE)
             textSize = 15f
-            typeface = Typeface.DEFAULT_BOLD
-            isAllCaps = true
-            minimumHeight = dp(52)
+            setTypeface(typeface, Typeface.BOLD)
+            background = roundDrawable(accentBlue, 12f)
+            setPadding(dp(16), dp(14), dp(16), dp(14))
             setOnClickListener {
                 if (ProxyStats.isRunning.get()) {
                     stopProxyService()
                 } else {
-                    ensureNotificationPermissionAndStart()
+                    requestNotificationAndStart()
                 }
             }
         }
-        root.addView(toggleButton)
+        container.addView(toggleButton)
 
-        setContentView(scroll)
-        ensureNotificationPermissionAndStart()
-        renderStats()
+        // Hızlı not
+        val hint = TextView(this).apply {
+            text = "İpucu: Arka planda kesilmemesi için pil kısıtlamasını 'Kısıtlama yok' yap."
+            setTextColor(textSecondary)
+            textSize = 11f
+            setPadding(0, dp(12), 0, 0)
+        }
+        container.addView(hint)
+
+        root.addView(container)
+        setContentView(root)
     }
 
-    override fun onResume() {
-        super.onResume()
-        handler.post(refreshRunnable)
-    }
-
-    override fun onPause() {
-        handler.removeCallbacks(refreshRunnable)
-        super.onPause()
-    }
-
-    private fun ensureNotificationPermissionAndStart() {
+    private fun requestNotificationAndStart() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val granted = ContextCompat.checkSelfPermission(
-                this, Manifest.permission.POST_NOTIFICATIONS
+                this,
+                Manifest.permission.POST_NOTIFICATIONS
             ) == PackageManager.PERMISSION_GRANTED
             if (!granted) {
                 notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -221,6 +277,7 @@ class MainActivity : AppCompatActivity() {
             action = ProxyService.ACTION_START
         }
         ContextCompat.startForegroundService(this, intent)
+        handler.postDelayed({ renderStats() }, 300L)
     }
 
     private fun stopProxyService() {
@@ -228,122 +285,120 @@ class MainActivity : AppCompatActivity() {
             action = ProxyService.ACTION_STOP
         }
         startService(intent)
+        handler.postDelayed({ renderStats() }, 300L)
     }
 
     private fun renderStats() {
         val running = ProxyStats.isRunning.get()
-        if (running) {
-            statusDot.background = circleDrawable("#22C55E")
-            statusText.text = "Durum: Çalışıyor (Foreground)"
-            statusSubText.text = "Servis Aktif"
-            toggleButton.text = "PROXY DURDUR"
-            toggleButton.background = roundDrawable("#EF4444", 14f)
-            toggleButton.setTextColor(Color.WHITE)
-        } else {
-            statusDot.background = circleDrawable("#64748B")
-            statusText.text = "Durum: Durduruldu"
-            statusSubText.text = "Servis Pasif"
-            toggleButton.text = "PROXY BAŞLAT"
-            toggleButton.background = roundDrawable("#2563EB", 14f)
-            toggleButton.setTextColor(Color.WHITE)
-        }
+        val ip = detectLocalIp()
 
+        ipValueText.text = "$ip:$port"
         totalTrafficText.text = formatBytes(ProxyStats.totalBytes.get())
 
-        clientsContainer.removeAllViews()
-        val list = ProxyStats.clients.values.sortedByDescending { it.bytes.get() }
-        if (list.isEmpty()) {
-            val empty = TextView(this).apply {
-                text = "Henüz proxy üzerinden trafik geçen cihaz yok."
-                setTextColor(Color.parseColor("#94A3B8"))
-                textSize = 14f
-            }
-            clientsContainer.addView(empty)
-            clientsFooterText.text = "0 cihaz bağlı • Gerçek zamanlı trafik sayılıyor"
+        if (running) {
+            statusText.text = "Çalışıyor"
+            statusSubText.text = "0.0.0.0:$port dinleniyor"
+            (statusDot.background as? GradientDrawable)?.setColor(Color.parseColor("#2EA043"))
+            toggleButton.text = "Proxy Durdur"
+            toggleButton.background = roundDrawable(Color.parseColor("#DA3633"), 12f)
         } else {
-            val now = System.currentTimeMillis()
-            list.forEach { stat ->
-                val active = (now - stat.lastSeenMs) < 15_000L
-                val row = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    setPadding(0, dp(6), 0, dp(6))
+            statusText.text = "Durduruldu"
+            statusSubText.text = "Port: $port"
+            (statusDot.background as? GradientDrawable)?.setColor(Color.parseColor("#8B949E"))
+            toggleButton.text = "Proxy Başlat"
+            toggleButton.background = roundDrawable(Color.parseColor("#2F81F7"), 12f)
+        }
+
+        clientsContainer.removeAllViews()
+        val entries = ProxyStats.clients.values.sortedByDescending { it.bytes.get() }
+        if (entries.isEmpty()) {
+            clientsFooterText.visibility = View.VISIBLE
+            clientsFooterText.text = "Henüz aktif istemci yok"
+        } else {
+            clientsFooterText.visibility = View.GONE
+            for (stat in entries) {
+                val row = TextView(this).apply {
+                    text = "${stat.ip}  •  ${formatBytes(stat.bytes.get())}"
+                    setTextColor(Color.parseColor("#E6EDF3"))
+                    textSize = 13f
+                    setTypeface(Typeface.MONOSPACE, Typeface.NORMAL)
+                    setPadding(0, dp(4), 0, dp(4))
                 }
-                val ipView = TextView(this).apply {
-                    text = stat.ip
-                    setTextColor(Color.parseColor("#E2E8F0"))
-                    textSize = 14f
-                    typeface = Typeface.MONOSPACE
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                }
-                val sizeView = TextView(this).apply {
-                    text = formatBytes(stat.bytes.get())
-                    setTextColor(Color.parseColor("#38BDF8"))
-                    textSize = 14f
-                    typeface = Typeface.MONOSPACE
-                }
-                val dot = View(this).apply {
-                    layoutParams = LinearLayout.LayoutParams(dp(8), dp(8)).apply {
-                        leftMargin = dp(8)
-                    }
-                    background = circleDrawable(if (active) "#22C55E" else "#64748B")
-                }
-                row.addView(ipView)
-                row.addView(sizeView)
-                row.addView(dot)
                 clientsContainer.addView(row)
             }
-            clientsFooterText.text = "${list.size} cihaz bağlı • Gerçek zamanlı trafik sayılıyor"
+        }
+    }
+
+    private fun copyProxyAddress() {
+        val addr = "${detectLocalIp()}:$port"
+        val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText("Proxy Adresi", addr))
+        Toast.makeText(this, "Kopyalandı: $addr", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun detectLocalIp(): String {
+        return try {
+            val interfaces = NetworkInterface.getNetworkInterfaces() ?: return "127.0.0.1"
+            for (intf in interfaces) {
+                if (!intf.isUp || intf.isLoopback) continue
+                val addrs = intf.inetAddresses
+                while (addrs.hasMoreElements()) {
+                    val addr = addrs.nextElement()
+                    if (addr is Inet4Address && !addr.isLoopbackAddress) {
+                        return addr.hostAddress ?: "127.0.0.1"
+                    }
+                }
+            }
+            "127.0.0.1"
+        } catch (_: Exception) {
+            "127.0.0.1"
         }
     }
 
     private fun formatBytes(bytes: Long): String {
-        val mb = bytes / (1024.0 * 1024.0)
-        return if (mb >= 1024.0) {
-            String.format(Locale.US, "%.2f GB", mb / 1024.0)
-        } else {
-            String.format(Locale.US, "%.2f MB", mb)
+        if (bytes < 1024L) return "$bytes B"
+        val kb = bytes / 1024.0
+        if (kb < 1024.0) return String.format(Locale.US, "%.1f KB", kb)
+        val mb = kb / 1024.0
+        if (mb < 1024.0) return String.format(Locale.US, "%.2f MB", mb)
+        val gb = mb / 1024.0
+        return String.format(Locale.US, "%.2f GB", gb)
+    }
+
+    private fun createCard(bgColor: Int, strokeColor: Int, paddingDp: Int): LinearLayout {
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(paddingDp), dp(paddingDp), dp(paddingDp), dp(paddingDp))
+            background = roundDrawable(bgColor, 14f, strokeColor)
         }
     }
 
-    private fun labelView(text: String): TextView = TextView(this).apply {
-        this.text = text
-        setTextColor(Color.parseColor("#94A3B8"))
-        textSize = 11f
-        letterSpacing = 0.08f
+    private fun addMargin(view: View, bottom: Int = 0): View {
+        view.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply {
+            bottomMargin = dp(bottom)
+        }
+        return view
     }
 
-    private fun cardView(bgHex: String): LinearLayout = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        background = roundDrawable(bgHex, 16f)
-        setPadding(dp(16), dp(14), dp(16), dp(14))
-    }
-
-    private fun roundDrawable(bgHex: String, radiusDp: Float): GradientDrawable =
-        GradientDrawable().apply {
+    private fun roundDrawable(
+        fillColor: Int,
+        radiusDp: Float,
+        strokeColor: Int? = null
+    ): GradientDrawable {
+        return GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(radiusDp).
-            setColor(Color.parseColor(bgHex))
+            cornerRadius = radiusDp * resources.displayMetrics.density
+            setColor(fillColor)
+            if (strokeColor != null) {
+                setStroke(dp(1), strokeColor)
+            }
         }
-
-    private fun circleDrawable(bgHex: String): GradientDrawable =
-        GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(Color.parseColor(bgHex))
-        }
-
-    private fun spacer(heightDp: Int): View = View(this).apply {
-        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(heightDp))
     }
 
-    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
-
-    private fun getLocalIpv4(): String? = try {
-        NetworkInterface.getNetworkInterfaces()?.toList()
-            ?.flatMap { it.inetAddresses.toList() }
-            ?.firstOrNull { !it.isLoopbackAddress && it is Inet4Address }
-            ?.hostAddress
-    } catch (_: Exception) {
-        null
+    private fun dp(value: Int): Int {
+        return (value * resources.displayMetrics.density).toInt()
     }
 }
