@@ -322,7 +322,7 @@ class MainActivity : AppCompatActivity() {
     private fun roundDrawable(bgHex: String, radiusDp: Float): GradientDrawable =
         GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(radiusDp).toFloat()
+            cornerRadius = dp(radiusDp).
             setColor(Color.parseColor(bgHex))
         }
 
